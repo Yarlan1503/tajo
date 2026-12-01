@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Tajo: fotograma y marcas de recorte">
+  <rect x="7" y="7" width="114" height="114" rx="27" fill="#111518" stroke="#3d5457" stroke-width="3"/>
+  <rect x="24" y="29" width="80" height="53" rx="10" fill="#202c31" stroke="#829f9e" stroke-width="3"/>
+  <path d="M37 30v51m54-51v51" fill="none" stroke="#516e70" stroke-width="2"/>
+  <path d="M29 40h4m-4 15h4m-4 15h4m62-30h4m-4 15h4m-4 15h4" fill="none" stroke="#a6bcba" stroke-linecap="round" stroke-width="2.5"/>
+  <path d="M59 46a1.6 1.6 0 0 0-2.5 1.35v17.3A1.6 1.6 0 0 0 59 66l13-8.65a1.6 1.6 0 0 0 0-2.7z" fill="#eff7f4"/>
+  <path d="M25 97h78" fill="none" stroke="#476168" stroke-linecap="round" stroke-width="5"/>
+  <path d="M45 97h38m-38-7v14m38-14v14" fill="none" stroke="#94f1c2" stroke-linecap="round" stroke-width="5"/>
+</svg>

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Tajo
+GenericName=Recortador de video
+Comment=Extrae un fragmento sin modificar el video original
+Exec=@TAJO_BIN@ %f
+Icon=local.zazil.Tajo
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;
+Keywords=video;recortar;fragmento;MP4;
+StartupNotify=true
+StartupWMClass=local.zazil.Tajo
