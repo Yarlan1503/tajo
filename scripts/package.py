@@ -17,10 +17,15 @@ def cargo(*args):
     return subprocess.check_output(["cargo", *args], text=True, cwd=ROOT)
 
 
-def dependencies(target):
-    metadata = json.loads(cargo("metadata", "--locked", "--format-version", "1", "--filter-platform", target))
+def dependencies(target, *, features=()):
+    feature_args = ("--features", ",".join(features)) if features else ()
+    metadata = json.loads(cargo(
+        "metadata", "--locked", "--format-version", "1", "--filter-platform", target, *feature_args
+    ))
     specs = {f'{p["name"]} v{p["version"]}': p for p in metadata["packages"] if p["source"]}
-    tree = cargo("tree", "--locked", "--target", target, "--edges", "normal", "--prefix", "none")
+    tree = cargo(
+        "tree", "--locked", "--target", target, "--edges", "normal", "--prefix", "none", *feature_args
+    )
     names = {line.removesuffix(" (*)") for line in tree.splitlines()}
     return [specs[s] for s in sorted(names & specs.keys())]
 

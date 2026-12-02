@@ -1,10 +1,13 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod brand;
 mod controls;
 mod dialog;
 mod media;
+mod os_open;
 mod playback;
 mod playback_audio;
+mod theme;
 mod timecode;
 mod timeline;
 
@@ -20,14 +23,8 @@ use eframe::egui::{self, Color32, FontId, RichText, Stroke, pos2, vec2};
 use media::{MediaInfo, MediaTools, PREVIEW_HEIGHT, PREVIEW_WIDTH};
 use playback::Playback;
 use playback_audio::AudioPlayback;
+use theme::{ACCENT, BG, BORDER, HEAD, MATTE, MUTED, TEXT, WARNING};
 
-const BG: Color32 = Color32::from_rgb(17, 21, 24);
-const SURFACE: Color32 = Color32::from_rgb(25, 31, 35);
-const BORDER: Color32 = Color32::from_rgb(51, 63, 69);
-const TEXT: Color32 = Color32::from_rgb(237, 243, 242);
-const MUTED: Color32 = Color32::from_rgb(160, 174, 177);
-const ACCENT: Color32 = Color32::from_rgb(148, 241, 194);
-const WARNING: Color32 = Color32::from_rgb(255, 174, 142);
 const SEEK_INTERVAL: Duration = Duration::from_millis(65);
 
 fn main() -> eframe::Result {
@@ -37,7 +34,7 @@ fn main() -> eframe::Result {
         .with_inner_size([960.0, 760.0])
         .with_min_inner_size([680.0, 590.0])
         .with_drag_and_drop(true);
-    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/tajo.png")) {
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(brand::ICON) {
         viewport = viewport.with_icon(icon);
     }
     eframe::run_native(
@@ -134,8 +131,8 @@ enum Event {
         time: u64,
         result: Result<Vec<u8>, String>,
     },
-    ExportProgress(u64),
-    Exported(Result<PathBuf, String>),
+    ExportProgress(u64, u64),
+    Exported(u64, Result<PathBuf, String>),
 }
 
 #[derive(Clone)]
@@ -159,6 +156,7 @@ struct Playing {
 }
 
 struct Editor {
+    brand: brand::Brand,
     tools: Result<MediaTools, String>,
     video: Option<Video>,
     playing: Option<Playing>,
@@ -170,6 +168,9 @@ struct Editor {
     save_path: Option<String>,
     loading: bool,
     export: Option<(u64, u64)>,
+    saved_fragment: Option<PathBuf>,
+    export_generation: u64,
+    open_tasks: Vec<(u64, std::thread::JoinHandle<std::io::Result<()>>)>,
     notice: Option<(String, bool)>,
     events: Events,
     inbox: Receiver<Event>,
@@ -179,18 +180,7 @@ struct Editor {
 impl Editor {
     fn new(ctx: &egui::Context, source: Option<PathBuf>) -> Self {
         ctx.set_theme(egui::Theme::Dark);
-        let mut visuals = egui::Visuals::dark();
-        visuals.panel_fill = BG;
-        visuals.window_fill = SURFACE;
-        visuals.override_text_color = Some(TEXT);
-        visuals.extreme_bg_color = Color32::from_rgb(18, 23, 26);
-        visuals.selection.bg_fill = Color32::from_rgb(47, 92, 76);
-        visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT);
-        visuals.widgets.inactive.weak_bg_fill = SURFACE;
-        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-        visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(39, 53, 57);
-        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, MUTED);
-        ctx.set_visuals(visuals);
+        ctx.set_visuals(theme::visuals());
         ctx.style_mut(|style| {
             style.spacing.item_spacing = vec2(10.0, 8.0);
             style.spacing.button_padding = vec2(12.0, 6.0);
@@ -217,6 +207,7 @@ impl Editor {
         });
 
         let mut app = Self {
+            brand: brand::Brand::new(ctx),
             tools: MediaTools::discover(),
             video: None,
             playing: None,
@@ -228,6 +219,9 @@ impl Editor {
             save_path: None,
             loading: false,
             export: None,
+            saved_fragment: None,
+            export_generation: 0,
+            open_tasks: Vec::new(),
             notice: None,
             events,
             inbox,
@@ -250,6 +244,7 @@ impl Editor {
         let Ok(tools) = self.tools.clone() else {
             return;
         };
+        self.invalidate_saved();
         self.resume_after_scrub = false;
         self.pause();
         self.loading = true;
@@ -285,6 +280,7 @@ impl Editor {
     }
 
     fn select_destination(&mut self) {
+        self.invalidate_saved();
         self.resume_after_scrub = false;
         self.pause();
         #[cfg(windows)]
@@ -351,6 +347,7 @@ impl Editor {
     }
 
     fn export_to(&mut self, mut target: PathBuf) {
+        self.invalidate_saved();
         let (Some(video), Ok(tools)) = (&self.video, self.tools.clone()) else {
             return;
         };
@@ -367,16 +364,38 @@ impl Editor {
         let info = video.info.clone();
         self.notice = None;
         self.export = Some((0, end - start));
+        let generation = self.export_generation;
         let events = self.events.clone();
         thread::spawn(move || {
             let result = tools.export(&source, &target, start, end, &info, |ms| {
-                events.send(Event::ExportProgress(ms));
+                events.send(Event::ExportProgress(generation, ms));
             });
-            events.send(Event::Exported(result.map(|()| target)));
+            events.send(Event::Exported(generation, result.map(|()| target)));
         });
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
+        let mut pending = Vec::new();
+        for (generation, task) in self.open_tasks.drain(..) {
+            if task.is_finished() {
+                let result = task.join().unwrap_or_else(|_| {
+                    Err(std::io::Error::other(
+                        "El hilo de apertura terminó inesperadamente",
+                    ))
+                });
+                if generation == self.export_generation
+                    && let Err(error) = result
+                {
+                    self.notice = Some((format!("No se pudo abrir: {error}"), true));
+                }
+            } else {
+                pending.push((generation, task));
+            }
+        }
+        self.open_tasks = pending;
+        if !self.open_tasks.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
         while let Ok(event) = self.inbox.try_recv() {
             match event {
                 Event::Picked { save, result } => {
@@ -416,7 +435,10 @@ impl Editor {
                         && self.playing.is_none()
                     {
                         match result {
-                            Ok(bytes) if bytes.len() == PREVIEW_WIDTH * PREVIEW_HEIGHT * 3 => {
+                            Ok(bytes)
+                                if time == video.cursor
+                                    && bytes.len() == PREVIEW_WIDTH * PREVIEW_HEIGHT * 3 =>
+                            {
                                 video.show_frame(
                                     ctx,
                                     time,
@@ -424,7 +446,12 @@ impl Editor {
                                     &bytes,
                                 );
                             }
-                            other if video.last_request.is_some_and(|(asked, _)| asked == time) => {
+                            other
+                                if time == video.cursor
+                                    && video
+                                        .last_request
+                                        .is_some_and(|(asked, _)| asked == time) =>
+                            {
                                 video.preview_error = Some(other.err().unwrap_or_else(|| {
                                     "El fotograma devuelto no es válido.".into()
                                 }));
@@ -433,19 +460,52 @@ impl Editor {
                         }
                     }
                 }
-                Event::ExportProgress(ms) => {
-                    if let Some((current, total)) = &mut self.export {
+                Event::ExportProgress(generation, ms) => {
+                    if generation == self.export_generation
+                        && let Some((current, total)) = &mut self.export
+                    {
                         *current = (*current).max(ms.min(*total));
                     }
                 }
-                Event::Exported(result) => {
+                Event::Exported(generation, result) if generation == self.export_generation => {
                     self.export = None;
-                    self.notice = Some(match result {
-                        Ok(path) => (format!("Guardado: {}", path.display()), false),
-                        Err(error) => (error, true),
-                    });
+                    match result {
+                        Ok(path) => {
+                            self.saved_fragment = Some(path);
+                            self.brand.exported(ctx);
+                            self.notice = None;
+                        }
+                        Err(error) => {
+                            self.saved_fragment = None;
+                            self.notice = Some((error, true));
+                        }
+                    }
                 }
+                Event::Exported(..) => (),
             }
+        }
+    }
+
+    fn invalidate_saved(&mut self) {
+        self.saved_fragment = None;
+        self.export_generation = self.export_generation.wrapping_add(1);
+    }
+
+    fn open_saved(&mut self, action: controls::SavedFragmentAction) {
+        let Some(path) = self.saved_fragment.as_ref() else {
+            return;
+        };
+        let task = match action {
+            controls::SavedFragmentAction::ViewVideo => os_open::open_file(path),
+            controls::SavedFragmentAction::OpenFolder => os_open::open_folder(
+                path.parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(Path::new(".")),
+            ),
+        };
+        match task {
+            Ok(task) => self.open_tasks.push((self.export_generation, task)),
+            Err(error) => self.notice = Some((format!("No se pudo abrir: {error}"), true)),
         }
     }
 
@@ -572,7 +632,7 @@ impl Editor {
                     video.seek(start);
                     video.last_request = None;
                 }
-                was_playing
+                true
             }
             Action::Back | Action::Forward => {
                 video.seek(controls::jump(
@@ -640,6 +700,7 @@ impl eframe::App for Editor {
             .frame(egui::Frame::new().fill(BG).inner_margin(26))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
+                    self.brand.header(ui);
                     ui.label(RichText::new("Tajo").size(32.0).strong());
                     ui.add_space(3.0);
                     ui.label(
@@ -675,21 +736,24 @@ impl eframe::App for Editor {
                     ui.label(RichText::new("El original no se modifica.").color(MUTED));
                 }
                 ui.add_space(4.0);
-                let reserve = if self.video.is_some() { 269.0 } else { 55.0 };
-                let preview_height = (ui.available_height() - reserve).max(132.0);
-                let load_text = if self.loading {
-                    "Abriendo video…"
+                let reserve = if self.video.is_some() {
+                    if self.saved_fragment.is_some() {
+                        335.0
+                    } else {
+                        269.0
+                    }
                 } else {
-                    "Preparando fotograma…"
+                    55.0
                 };
+                let preview_height = (ui.available_height() - reserve).max(132.0);
                 let dragging_file = !self.busy() && ui.input(|i| !i.raw.hovered_files.is_empty());
                 let empty_clicked = preview(
                     ui,
                     self.video.as_ref(),
                     preview_height,
                     self.loading,
-                    load_text,
                     dragging_file,
+                    &mut self.brand,
                 );
                 if empty_clicked && !self.busy() && self.tools.is_ok() {
                     self.select_file(dialog::Pick::Open);
@@ -755,23 +819,10 @@ impl eframe::App for Editor {
                                         .desired_width(210.0),
                                     );
                                 } else {
-                                    let label = RichText::new("Guardar MP4").strong().color(
-                                        if limits.is_ok() && enable_edit {
-                                            BG
-                                        } else {
-                                            MUTED
-                                        },
+                                    save = controls::save_fragment_button(
+                                        ui,
+                                        limits.is_ok() && enable_edit,
                                     );
-                                    let button = egui::Button::new(label).fill(
-                                        if limits.is_ok() && enable_edit {
-                                            ACCENT
-                                        } else {
-                                            SURFACE
-                                        },
-                                    );
-                                    save = ui
-                                        .add_enabled(limits.is_ok() && enable_edit, button)
-                                        .clicked();
                                 }
                                 match &limits {
                                     Ok((start, end)) => {
@@ -814,6 +865,11 @@ impl eframe::App for Editor {
                         self.select_destination();
                     }
                 }
+                if let Some(path) = &self.saved_fragment
+                    && let Some(saved_action) = controls::saved_fragment(ui, path, &self.brand)
+                {
+                    self.open_saved(saved_action);
+                }
                 if let Some((message, is_error)) = &self.notice {
                     let line = message.lines().next().unwrap_or_default();
                     ui.add(
@@ -848,7 +904,19 @@ impl eframe::App for Editor {
             } else {
                 None
             };
-            if let Some(position) = field_seek.or(key_seek) {
+            if let Some((endpoint, position)) = timeline.trim {
+                self.resume_after_scrub = false;
+                self.pause();
+                if let Some(video) = &mut self.video {
+                    match endpoint {
+                        timeline::Endpoint::Start => video.start = timecode::format(position),
+                        timeline::Endpoint::End => video.end = timecode::format(position),
+                    }
+                    video.segment_preview = None;
+                    video.seek(position);
+                    ctx.request_repaint();
+                }
+            } else if let Some(position) = field_seek.or(key_seek) {
                 self.resume_after_scrub = false;
                 self.pause();
                 if let Some(video) = &mut self.video {
@@ -900,8 +968,8 @@ fn preview(
     video: Option<&Video>,
     height: f32,
     loading: bool,
-    load_text: &str,
     dropping: bool,
+    brand: &mut brand::Brand,
 ) -> bool {
     let sense = if video.is_some() {
         egui::Sense::hover()
@@ -910,7 +978,12 @@ fn preview(
     };
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), sense);
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 8.0, Color32::from_rgb(10, 13, 15));
+    let fill = if video.is_none() && !loading {
+        theme::WELCOME_BG
+    } else {
+        MATTE
+    };
+    painter.rect_filled(rect, 8.0, fill);
     painter.rect_stroke(
         rect,
         8.0,
@@ -965,11 +1038,21 @@ fn preview(
         painter.text(
             top,
             egui::Align2::CENTER_CENTER,
-            load_text,
+            if loading {
+                "Abriendo video…"
+            } else {
+                "Preparando fotograma…"
+            },
             FontId::proportional(17.0),
             MUTED,
         );
     } else if video.is_none() {
+        let half_art = brand.welcome(ui.ctx(), &painter, rect);
+        let top = if half_art > 0.0 {
+            rect.center() + vec2(0.0, half_art - 16.0)
+        } else {
+            top
+        };
         painter.text(
             top,
             egui::Align2::CENTER_CENTER,
@@ -1001,7 +1084,7 @@ fn draw_timeline(
             RichText::new(timecode::format(cursor))
                 .size(17.0)
                 .monospace()
-                .color(ACCENT),
+                .color(HEAD),
         );
         ui.label(
             RichText::new(format!("/ {}", timecode::format(duration)))
@@ -1031,4 +1114,41 @@ fn draw_timeline(
     });
     let limits = video.limits().ok();
     video.timeline.draw(ui, cursor, duration, limits, enabled)
+}
+
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+
+    #[test]
+    fn export_result_is_invalidated_and_old_events_cannot_restore_it() {
+        let ctx = egui::Context::default();
+        let mut editor = Editor::new(&ctx, None);
+        let path = PathBuf::from("vídeo & corte.mp4");
+        editor.export = Some((0, 100));
+        editor
+            .events
+            .send(Event::Exported(editor.export_generation, Ok(path.clone())));
+        editor.receive(&ctx);
+        assert_eq!(editor.saved_fragment.as_ref(), Some(&path));
+        let old = editor.export_generation;
+        editor.invalidate_saved();
+        editor.export = Some((0, 100));
+        editor.events.send(Event::ExportProgress(old, 90));
+        editor.events.send(Event::Exported(old, Ok(path)));
+        editor.receive(&ctx);
+        assert_eq!(editor.export, Some((0, 100)));
+        assert!(editor.saved_fragment.is_none());
+        editor.events.send(Event::Exported(
+            editor.export_generation,
+            Err("error de prueba".into()),
+        ));
+        editor.receive(&ctx);
+        assert!(editor.export.is_none());
+        assert!(editor.saved_fragment.is_none());
+        assert_eq!(
+            editor.notice.as_ref().map(|n| n.0.as_str()),
+            Some("error de prueba")
+        );
+    }
 }

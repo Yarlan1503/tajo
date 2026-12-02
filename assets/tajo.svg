@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Tajo: fotograma y marcas de recorte">
-  <rect x="7" y="7" width="114" height="114" rx="27" fill="#111518" stroke="#3d5457" stroke-width="3"/>
-  <rect x="24" y="29" width="80" height="53" rx="10" fill="#202c31" stroke="#829f9e" stroke-width="3"/>
-  <path d="M37 30v51m54-51v51" fill="none" stroke="#516e70" stroke-width="2"/>
-  <path d="M29 40h4m-4 15h4m-4 15h4m62-30h4m-4 15h4m-4 15h4" fill="none" stroke="#a6bcba" stroke-linecap="round" stroke-width="2.5"/>
-  <path d="M59 46a1.6 1.6 0 0 0-2.5 1.35v17.3A1.6 1.6 0 0 0 59 66l13-8.65a1.6 1.6 0 0 0 0-2.7z" fill="#eff7f4"/>
-  <path d="M25 97h78" fill="none" stroke="#476168" stroke-linecap="round" stroke-width="5"/>
-  <path d="M45 97h38m-38-7v14m38-14v14" fill="none" stroke="#94f1c2" stroke-linecap="round" stroke-width="5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="128" height="128" role="img" aria-label="Tajo: un pétalo de cempasúchil entre dos marcas de corte">
+  <rect x="1.5" y="1.5" width="97" height="97" rx="23" fill="#35292b" stroke="#876e68" stroke-width="2"/>
+  <path d="M24 3.5h52" stroke="#b5988d" stroke-opacity=".22" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M35 24H20v52h15M65 24h15v52H65" fill="none" stroke="#fff0da" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(48 51) scale(1.22)">
+    <path d="M-14 14C-14 5-11-4-5-8-4-12 0-14 4-12 7-17 13-17 15-13 21-13 20-7 16-4 17 1 12 4 9 5 6 10-4 13-14 14Z" fill="#f4a43a"/>
+    <path d="M-10 11C-5 7-1 2 4-3" fill="none" stroke="#864222" stroke-width="1.55" stroke-linecap="round"/>
+  </g>
 </svg>

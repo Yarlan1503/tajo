@@ -1,6 +1,6 @@
 use std::{fs::OpenOptions, io, sync::Arc};
 
-use flate2::read::GzDecoder;
+use flate2::bufread::GzDecoder;
 
 use super::MediaTools;
 

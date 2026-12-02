@@ -41,7 +41,7 @@ with ZipFile(sources, "w", compression=ZIP_DEFLATED) as archive:
     for filename in ("ffmpeg-9.1.tar.xz.asc", "ffmpeg-devel.asc"):
         archive.write(args.build / "sources" / filename, f"Fuentes del motor/{filename}")
     archive.writestr("Fuentes del motor/SHA256SUMS.txt", "".join(f"{digest}  {file}\n" for file, digest in media_sources.items()))
-    for path, content in notices(dependencies(WINDOWS)).items():
+    for path, content in notices(dependencies(WINDOWS, features=("portable-windows",))).items():
         archive.writestr(f"Tajo/{path}", content)
     archive.write(args.build / "upstream/ffmpeg-9.1/COPYING.LGPLv2.1", "Licencias del motor/FFmpeg-COPYING.LGPLv2.1.txt")
     archive.write(args.build / "upstream/openh264-2.7.0/LICENSE", "Licencias del motor/OpenH264-LICENSE.txt")

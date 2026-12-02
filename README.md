@@ -1,19 +1,21 @@
-<p align="center"><img src="assets/tajo.svg" width="88" height="88" alt="Icono de Tajo: un fotograma sobre dos marcas de corte"></p>
+<p align="center"><img src="assets/tajo.svg" width="88" height="88" alt="Icono de Tajo: un pétalo de cempasúchil entre dos marcas de corte"></p>
 <h1 align="center">Tajo</h1>
 <p align="center"><strong>Quédate con el fragmento, conserva el original.</strong><br>Recortador de video de escritorio para Fedora y Windows.</p>
 
 A veces solo quieres guardar una jugada, una frase o los últimos segundos de una grabación. Con Tajo abres el video, marcas dónde empieza y dónde termina el fragmento, y lo guardas como MP4. No hay que crear un proyecto ni subir el video a ningún sitio.
 
-![Tajo en Fedora: un lago al atardecer y, debajo, seis segundos de video seleccionados en verde.](assets/tajo-en-fedora.png)
+![Tajo en Fedora: un lago al atardecer y, debajo, seis segundos de video seleccionados en naranja cempasúchil.](assets/tajo-en-fedora.png)
 
-*En la captura, el corte va de 2,500 a 8,500 segundos. La marca clara indica el fotograma que estás viendo; la franja verde, lo que vas a guardar.*
+*En la captura, el corte va de 2,500 a 8,500 segundos. El cabezal lila indica el fotograma que estás viendo; la franja naranja cempasúchil, lo que vas a guardar. La paleta se llama «Camino de cempasúchil» y solo se aplica a la interfaz: el video conserva sus colores.*
+
+Los fotogramas bordados aparecen solo antes de abrir un video. La ilustración y el pétalo que acompaña al MP4 recién guardado aparecen con un fundido breve, sin bucles. En GNOME y Windows se muestra todo de inmediato si desactivaste las animaciones del sistema antes de abrir Tajo.
 
 ## Tu primer corte
 
 1. **Abre un video.** Arrástralo a la ventana o pulsa **Abrir video** (`Ctrl` + `O`).
-2. **Marca los dos extremos.** Mueve el cursor hasta el primer fotograma que te interesa y pulsa **Usar cursor** junto a **Inicio**. Haz lo mismo para **Final**. También puedes escribir el tiempo directamente, por ejemplo `01:12.500`.
-3. **Escucha y comprueba.** Pulsa **Reiniciar corte** y después **Reproducir**: verás el fragmento desde Inicio y la reproducción se detendrá en Final. Puedes bajar la velocidad hasta **0,5×** para afinar un corte o subirla hasta **2×** para revisar un tramo largo.
-4. **Guarda el MP4** con un nombre nuevo. Tajo no modifica el original ni sobrescribe un archivo que ya exista.
+2. **Arrastra los extremos naranjas** para elegir qué conservar. La imagen cambia mientras los mueves. Para explorar sin modificar el corte, mueve el cabezal lila. También puedes pulsar **Marcar inicio** o **Marcar final** en la posición del cabezal, o escribir un tiempo como `01:12.500`.
+3. **Comprueba el corte con un clic.** Pulsa el segundo botón, **Reproducir el corte**: arranca en Inicio y se detiene en Final. Puedes bajar la velocidad hasta **0,5×** para afinar un corte o subirla hasta **2×** para revisar un tramo largo.
+4. Pulsa **Guardar fragmento** y dale un nombre al MP4. Al terminar, puedes pulsar **Ver video** para reproducirlo o **Abrir carpeta** para encontrarlo. Tajo no modifica el original ni sobrescribe un archivo que ya exista.
 
 ### Para afinar sin pelearte con el ratón
 
@@ -28,11 +30,11 @@ A veces solo quieres guardar una jugada, una frase o los últimos segundos de un
 
 ## Ejecutar o compilar
 
-Este repositorio contiene el **código fuente de Tajo 0.3.0**. Si ya tienes una copia compilada, no necesitas instalar Rust. En ambas plataformas hace falta un controlador gráfico compatible con OpenGL.
+Este repositorio contiene el **código fuente de Tajo 0.5.1**. Esta versión reduce el trabajo de FFmpeg al buscar un solo fotograma, sin cambiar cómo se reproduce o exporta un corte. Si ya tienes una copia compilada, no necesitas instalar Rust. En ambas plataformas hace falta un controlador gráfico compatible con OpenGL.
 
 | Plataforma | Si ya tienes el paquete |
 | :--- | :--- |
-| **Windows 10/11 · x64** | Abre `Tajo-0.3.0-Windows-x64.exe` con doble clic. Incluye FFmpeg y ffprobe: no requiere instalador, internet ni permisos de administrador. |
+| **Windows 10/11 · x64** | Abre `Tajo-0.5.1-Windows-x64.exe` con doble clic. Incluye FFmpeg y ffprobe: no requiere instalador, internet ni permisos de administrador. |
 | **Fedora · x86_64** | Extrae el `.tar.gz` y ejecuta `./tajo`. La app usa FFmpeg y ffprobe del sistema, un codificador H.264 de software, Zenity para los diálogos y ALSA para el audio. |
 
 <details>
@@ -71,7 +73,7 @@ CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang \
   cargo build --release --locked --target x86_64-pc-windows-gnullvm --features portable-windows
 ```
 
-El ejecutable queda en `target/x86_64-pc-windows-gnullvm/release/tajo.exe`. La versión 0.3.0 se probó en Fedora y, para el ejecutable de Windows, bajo Wine; no se ha verificado en Windows nativo.
+El ejecutable queda en `target/x86_64-pc-windows-gnullvm/release/tajo.exe`. Las pruebas bajo Wine no sustituyen una comprobación en Windows nativo.
 
 </details>
 

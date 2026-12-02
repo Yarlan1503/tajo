@@ -1,4 +1,4 @@
-use crate::media::MediaTools;
+use crate::media::{MediaTools, preview_filter};
 use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Child, Stdio};
@@ -52,11 +52,13 @@ impl Playback {
         }
         let start_ms = start_ms.min(duration_ms.saturating_sub(1));
         let mut cmd = tools.decode_command(path, start_ms)?;
+        let filter = format!("fps={FPS}:start_time=0,{}", preview_filter(WIDTH, HEIGHT));
         cmd.args([
-            "-map", "0:V:0", "-an", "-sn", "-dn", "-vf",
-            "fps=24:start_time=0,scale=w='if(gte(dar,16/9),640,max(2,trunc(360*dar/2)*2))':h='if(gte(dar,16/9),max(2,trunc(640/dar/2)*2),360)',setsar=1,pad=640:360:(ow-iw)/2:(oh-ih)/2:black",
-            "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1",
-        ]).stdout(Stdio::piped()).stderr(Stdio::piped());
+            "-map", "0:V:0", "-an", "-sn", "-dn", "-vf", &filter, "-pix_fmt", "rgb24", "-f",
+            "rawvideo", "pipe:1",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("No se pudo iniciar FFmpeg: {e}"))?;

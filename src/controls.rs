@@ -1,7 +1,10 @@
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, RichText, Shape, Stroke, vec2};
 use std::time::Duration;
 
-use crate::{ACCENT, BG, MUTED, timecode};
+use crate::{
+    theme::{ACCENT, BG, MUTED, SURFACE},
+    timecode,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Speed {
@@ -143,19 +146,13 @@ fn transport_button(
         .inner;
     if ui.is_rect_visible(rect) {
         let visuals = ui.style().interact(&response);
-        let (fill, color, border) = if primary && response.enabled() {
-            let fill = if response.hovered() || response.has_focus() {
-                Color32::from_rgb(189, 250, 220)
-            } else {
-                ACCENT
-            };
-            (fill, BG, Stroke::NONE)
+        let (fill, border) = (visuals.weak_bg_fill, visuals.bg_stroke);
+        let color = if primary && response.enabled() {
+            ACCENT
+        } else if !response.enabled() {
+            MUTED
         } else {
-            (
-                visuals.weak_bg_fill,
-                visuals.fg_stroke.color,
-                visuals.bg_stroke,
-            )
+            visuals.fg_stroke.color
         };
         ui.painter()
             .rect(rect, 8.0, fill, border, egui::StrokeKind::Inside);
@@ -191,17 +188,15 @@ pub fn transport(
         let restart = transport_button(
             ui,
             Icon::Restart,
-            "Reiniciar corte",
+            "Reproducir el corte",
             restart_start.is_some(),
             false,
         );
-        let restart = if let Some(start) = restart_start {
-            restart.on_hover_text(format!(
-                "Volver a {} y previsualizar solo el corte",
-                timecode::format(start)
-            ))
+        let restart = if restart_start.is_some() {
+            restart.on_hover_text("Reproducir el corte")
         } else {
-            restart.on_disabled_hover_text("Define un Inicio y un Final válidos")
+            restart
+                .on_disabled_hover_text("Reproducir el corte\nDefine un Inicio y un Final válidos")
         };
         if restart.clicked() {
             next = Some(Action::Restart);
@@ -248,6 +243,60 @@ pub fn transport(
             .on_hover_text("Velocidad de reproducción");
     });
     next
+}
+
+/// Draw the export button; the caller owns validation and starts the export.
+pub fn save_fragment_button(ui: &mut egui::Ui, enabled: bool) -> bool {
+    let enabled = enabled && ui.is_enabled();
+    let text = RichText::new("Guardar fragmento")
+        .strong()
+        .color(if enabled { BG } else { MUTED });
+    let button = egui::Button::new(text).fill(if enabled { ACCENT } else { SURFACE });
+    ui.add_enabled(enabled, button)
+        .on_hover_text("El fragmento se guarda como un archivo nuevo.")
+        .clicked()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SavedFragmentAction {
+    ViewVideo,
+    OpenFolder,
+}
+
+/// Show the saved file and return the action to perform; never opens files itself.
+pub fn saved_fragment(
+    ui: &mut egui::Ui,
+    path: &std::path::Path,
+    brand: &crate::brand::Brand,
+) -> Option<SavedFragmentAction> {
+    let mut action = None;
+    let name = path
+        .file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    let full_path = path.to_string_lossy();
+    ui.horizontal(|ui| {
+        brand.saved_petal(ui);
+        ui.add(egui::Label::new(name.as_ref()).truncate())
+            .on_hover_text(full_path.as_ref());
+    });
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .button("Ver video")
+            .on_hover_text(full_path.as_ref())
+            .clicked()
+        {
+            action = Some(SavedFragmentAction::ViewVideo);
+        }
+        if ui
+            .button("Abrir carpeta")
+            .on_hover_text(full_path.as_ref())
+            .clicked()
+        {
+            action = Some(SavedFragmentAction::OpenFolder);
+        }
+    });
+    action
 }
 
 fn step(modifiers: egui::Modifiers) -> i64 {
@@ -380,7 +429,12 @@ pub fn time_field(
         if delta != 0 {
             *text = field_step(text, cursor, delta, duration);
         }
-        if ui.button("Usar cursor").clicked() {
+        let mark_label = if label == "Inicio" {
+            "Marcar inicio"
+        } else {
+            "Marcar final"
+        };
+        if ui.button(mark_label).clicked() {
             *text = timecode::format(cursor);
         }
         TimeEdit {
@@ -397,6 +451,59 @@ pub fn time_field(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mark_labels_fit_the_minimum_window() {
+        let ctx = egui::Context::default();
+        ctx.style_mut(|style| {
+            style.spacing.item_spacing = egui::vec2(10.0, 8.0);
+            style.spacing.button_padding = egui::vec2(12.0, 6.0);
+        });
+        let mut widths = Vec::new();
+        let mut start = String::new();
+        let mut end = String::new();
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(680.0, 590.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new().inner_margin(26))
+                    .show(ctx, |ui| {
+                        ui.columns(2, |columns| {
+                            for (column, label, text) in
+                                [(0, "Inicio", &mut start), (1, "Final", &mut end)]
+                            {
+                                let ui = &mut columns[column];
+                                let right = ui.max_rect().right();
+                                time_field(ui, label, text, 1200, 5000);
+                                widths.push((ui.min_rect().right(), right));
+                            }
+                        });
+                    });
+            },
+        );
+        let texts: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| {
+                if let egui::Shape::Text(text) = &shape.shape {
+                    Some(text.galley.job.text.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert!(texts.contains(&"Marcar inicio"), "{texts:?}");
+        assert!(texts.contains(&"Marcar final"), "{texts:?}");
+        for (used, available) in widths {
+            assert!(used <= available + 0.1, "{used} > {available}");
+        }
+    }
 
     #[test]
     fn five_second_jumps_stay_within_the_video() {

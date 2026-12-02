@@ -1,6 +1,6 @@
 [package]
 name = "tajo"
-version = "0.3.0"
+version = "0.5.1"
 edition = "2024"
 description = "Recortador de video de escritorio"
 
@@ -15,7 +15,7 @@ tempfile = "3.20"
 
 [target.'cfg(windows)'.dependencies]
 flate2 = { version = "1.1", optional = true }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Controls_Dialogs"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 strip = "symbols"

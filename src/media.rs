@@ -79,6 +79,26 @@ fn local_file(path: &Path) -> Result<PathBuf, String> {
 pub(crate) fn seconds(ms: u64) -> String {
     format!("{}.{:03}", ms / 1000, ms % 1000)
 }
+
+fn seek_input(cmd: &mut Command, local_path: &Path, at_ms: u64) {
+    cmd.args([
+        "-protocol_whitelist",
+        "file,pipe",
+        "-ss",
+        &seconds(at_ms),
+        "-i",
+    ])
+    .arg(local_path);
+}
+
+pub(crate) fn preview_filter(width: usize, height: usize) -> String {
+    format!(
+        "scale=w='if(gte(dar,{width}/{height}),{width},max(2,trunc({height}*dar/2)*2))'\
+         :h='if(gte(dar,{width}/{height}),max(2,trunc({width}/dar/2)*2),{height})'\
+         ,setsar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black"
+    )
+}
+
 fn duration(value: Option<&Value>) -> Option<u64> {
     let v = value?.as_str()?.parse::<f64>().ok()?;
     if v.is_finite() && v * 1000.0 >= 0.5 && v * 1000.0 < u64::MAX as f64 {
@@ -113,19 +133,14 @@ fn openh264_bitrate(stream: &Value) -> u64 {
 impl MediaTools {
     pub fn decode_command(&self, path: &Path, start_ms: u64) -> Result<Command, String> {
         let path = local_file(path)?;
+        Ok(self.decode_local_command(&path, start_ms))
+    }
+
+    fn decode_local_command(&self, path: &Path, start_ms: u64) -> Command {
         let mut cmd = command(&self.ffmpeg);
-        cmd.args([
-            "-v",
-            "error",
-            "-nostdin",
-            "-protocol_whitelist",
-            "file,pipe",
-            "-ss",
-            &seconds(start_ms),
-            "-i",
-        ])
-        .arg(path);
-        Ok(cmd)
+        cmd.args(["-v", "error", "-nostdin"]);
+        seek_input(&mut cmd, path, start_ms);
+        cmd
     }
 
     #[cfg(not(all(windows, feature = "portable-windows")))]
@@ -199,31 +214,21 @@ impl MediaTools {
             positions.extend([first.saturating_sub(100), first.saturating_sub(1000)]);
             positions.dedup();
         }
+        let filter = preview_filter(PREVIEW_WIDTH, PREVIEW_HEIGHT);
         let mut last_error = String::new();
         for pos in positions {
-            let output = command(&self.ffmpeg)
-                .args([
-                    "-v",
-                    "error",
-                    "-nostdin",
-                    "-protocol_whitelist",
-                    "file,pipe",
-                    "-ss",
-                    &seconds(pos),
-                    "-i",
-                ])
-                .arg(&path)
+            let output = self
+                .decode_local_command(&path, pos)
+                // One output frame needs no rawvideo encoder frame threading.
                 .args([
                     "-map",
                     "0:V:0",
                     "-frames:v",
                     "1",
+                    "-threads:v",
+                    "1",
                     "-vf",
-                    concat!(
-                        "scale=w='if(gte(dar,16/9),800,max(2,trunc(450*dar/2)*2))'",
-                        ":h='if(gte(dar,16/9),max(2,trunc(800/dar/2)*2),450)'",
-                        ",setsar=1,pad=800:450:(ow-iw)/2:(oh-ih)/2:black"
-                    ),
+                    &filter,
                     "-pix_fmt",
                     "rgb24",
                     "-f",
@@ -300,20 +305,9 @@ impl MediaTools {
             .tempfile_in(&parent)
             .map_err(|e| format!("No se pudo crear el archivo temporal: {e}"))?;
         let mut cmd = command(&self.ffmpeg);
+        cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]);
+        seek_input(&mut cmd, &input, start_ms);
         cmd.args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-y",
-            "-protocol_whitelist",
-            "file,pipe",
-            "-ss",
-            &seconds(start_ms),
-            "-i",
-        ])
-        .arg(&input)
-        .args([
             "-t",
             &seconds(end_ms - start_ms),
             "-map",
@@ -439,6 +433,24 @@ mod tests {
         assert_eq!(duration(Some(&Value::String("NaN".into()))), None);
         assert_eq!(duration(Some(&Value::String("0".into()))), None);
     }
+
+    #[test]
+    fn seek_precedes_a_single_literal_input_path() {
+        let mut cmd = Command::new("ffmpeg");
+        seek_input(&mut cmd, Path::new("Muestra & ñ.mp4"), 1234);
+        assert_eq!(
+            cmd.get_args().collect::<Vec<_>>(),
+            [
+                "-protocol_whitelist",
+                "file,pipe",
+                "-ss",
+                "1.234",
+                "-i",
+                "Muestra & ñ.mp4",
+            ]
+        );
+    }
+
     #[test]
     #[ignore = "requiere ffmpeg y ffprobe"]
     fn ffmpeg_real_export() {
